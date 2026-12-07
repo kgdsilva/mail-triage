@@ -21,8 +21,9 @@
  * Running it
  * ---------------------------------------------------------------------------
  *
- *   npx tsx scripts/clear-not-money-categories.ts              # counts, writes nothing
- *   npx tsx scripts/clear-not-money-categories.ts --apply      # clears them
+ *   npx tsx scripts/clear-not-money-categories.ts                       # counts, writes nothing
+ *   npx tsx scripts/clear-not-money-categories.ts --production          # counts, on production
+ *   npx tsx scripts/clear-not-money-categories.ts --production --apply  # clears them there
  *
  * It goes through scripts/db-target.ts first, so it prints which database it is about
  * to touch and refuses production unless ALLOW_PRODUCTION_DB=1 is set.
@@ -33,13 +34,53 @@
  */
 
 import 'dotenv/config'
-import { prisma } from '../src/server/db/client'
-import { checkTarget, requireSafeTarget } from './db-target'
+import { checkTarget, requireSafeTarget, resolve } from './db-target'
 
 /** The two types that can never carry a spend category. Kept in step with server/money.ts. */
 const NOT_MONEY = ['CHECK', 'SPAM']
 
+/*
+ * Only the flags this understands.
+ *
+ * An unknown one is refused rather than ignored, because the first version of this
+ * script shipped without --production and ignoring it silently is exactly what happened
+ * next: the flag was typed, meant, and dropped, and the run reported on the development
+ * branch while saying nothing about it. A flag that does nothing is worse than a flag
+ * that does not exist.
+ */
+const KNOWN = ['--apply', '--production', '--allow-production']
+const unknown = process.argv.slice(2).filter((a) => a.startsWith('-') && !KNOWN.includes(a))
+if (unknown.length > 0) {
+  console.error(`  Unknown flag: ${unknown.join(' ')}`)
+  console.error(`  This script takes ${KNOWN.join(', ')}.`)
+  process.exit(1)
+}
+
 const apply = process.argv.includes('--apply')
+
+/*
+ * `--production` points this at PRODUCTION_DATABASE_URL instead of DATABASE_URL.
+ *
+ * The alternative is `DATABASE_URL=$PRODUCTION_DATABASE_URL npx tsx ...`, which puts
+ * the production password on a command line and into the shell history. Naming the
+ * variable here keeps the secret in .env, where it already lives.
+ *
+ * It has to be set before the Prisma client loads, since that module reads DATABASE_URL
+ * as it is imported — hence the require() below rather than a top-level import, which
+ * would be hoisted above this.
+ */
+if (process.argv.includes('--production')) {
+  const url = resolve('PRODUCTION_DATABASE_URL', 'cli').value
+  if (!url) {
+    console.error('  PRODUCTION_DATABASE_URL is not set in .env.')
+    process.exit(1)
+  }
+  process.env.DATABASE_URL = url
+  process.env.DIRECT_URL = url
+}
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { prisma } = require('../src/server/db/client') as typeof import('../src/server/db/client')
 
 /*
  * The guard refuses on a write, not on a read.
