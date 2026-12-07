@@ -826,11 +826,20 @@ CORS policy on the bucket the browser blocks it before it leaves. In the bucket'
 Settings → CORS Policy:
 
 ```json
-[{ "AllowedOrigins": ["https://YOUR-APP.vercel.app"],
+[{ "AllowedOrigins": ["https://triage.mycolabhq.com"],
    "AllowedMethods": ["PUT"],
    "AllowedHeaders": ["content-type"],
    "MaxAgeSeconds": 3600 }]
 ```
+
+**The origin that belongs in there is the canonical host, not the Vercel one.** Since
+middleware started sending every production request to the host named by `AUTH_URL`,
+that is the only address a browser ever uploads from — a bucket whose policy still lists
+`*.vercel.app` blocks the preflight, and the upload screen shows `Failed to fetch`
+beside every filename, which reads as a complaint about the files. It is not: the
+request never left the browser. The form now falls back to sending files under 4 MB
+through the server when this happens, so the post still gets in, but slowly and without
+the large scans — fixing the policy is what makes uploads work properly again.
 
 The R2 bucket must stay private. Files are served by `/api/files/[id]`, which checks
 membership and assignment before returning a byte; a public bucket would route around

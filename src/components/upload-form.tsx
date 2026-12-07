@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { UploadCloud } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { groupForRelay } from '@/lib/relay-groups'
 import {
   attachUpload,
   beginUpload,
@@ -128,6 +129,8 @@ export function UploadForm({ canClassify }: { canClassify: boolean }) {
   const [progress, setProgress] = useState<{ done: number; total: number; name: string } | null>(
     null,
   )
+  /* Said when the upload worked, but not the way it was supposed to. */
+  const [notice, setNotice] = useState<string | null>(null)
 
   /**
    * Uploads go straight from here to object storage when it is configured.
@@ -144,6 +147,7 @@ export function UploadForm({ canClassify }: { canClassify: boolean }) {
 
     setBusy(true)
     setError(null)
+    setNotice(null)
     setProgress(null)
 
     const label = String(new FormData(formRef.current!).get('label') ?? '')
@@ -208,6 +212,8 @@ export function UploadForm({ canClassify }: { canClassify: boolean }) {
         const skipped: string[] = []
         const duplicates: string[] = []
         let created = 0
+        /* The files the browser never managed to send, picked up by the slow path below. */
+        let unreachable: File[] = []
 
         for (const [i, file] of ready.entries()) {
           setProgress({ done: i, total: ready.length, name: file.name })
@@ -221,11 +227,33 @@ export function UploadForm({ canClassify }: { canClassify: boolean }) {
             }
             const { key, url } = signed
 
-            const put = await fetch(url, {
-              method: 'PUT',
-              body: file,
-              headers: { 'Content-Type': contentType },
-            })
+            let put: Response
+            try {
+              put = await fetch(url, {
+                method: 'PUT',
+                body: file,
+                headers: { 'Content-Type': contentType },
+              })
+            } catch {
+              /*
+               * The request never left the browser.
+               *
+               * A `fetch` that throws instead of answering did not reach the other end
+               * at all — in practice the storage bucket's CORS policy does not list the
+               * address this app is being used from, so the browser blocks the upload
+               * before a byte moves. Nothing is wrong with the file, and trying the next
+               * twenty-six is twenty-six more round trips to the same wall.
+               *
+               * This read as "Failed to fetch" beside every filename, which is a
+               * sentence about the file, about her, and about nothing that was true.
+               * She was told twenty-seven documents had been refused; none of them had
+               * been looked at.
+               *
+               * So: stop, and send what is left the long way round, through the server.
+               */
+              unreachable = ready.slice(i)
+              break
+            }
             if (!put.ok) throw new Error(`storage refused the upload (${put.status})`)
 
             const res = await attachUpload({
@@ -241,6 +269,14 @@ export function UploadForm({ canClassify }: { canClassify: boolean }) {
           } catch (err) {
             skipped.push(`${file.name} (${err instanceof Error ? err.message : 'failed'})`)
           }
+        }
+
+        if (unreachable.length > 0) {
+          const relayed = await relayThroughServer(unreachable, label, batchId, setProgress)
+          created += relayed.created
+          duplicates.push(...relayed.duplicates)
+          skipped.push(...relayed.skipped)
+          setNotice(relayed.notice)
         }
 
         setResult({ batchId, created, skipped: [...ignoredInArchive, ...skipped], duplicates })
@@ -343,6 +379,18 @@ export function UploadForm({ canClassify }: { canClassify: boolean }) {
       {error && <p className="text-sm text-danger-700">{error}</p>}
 
       {/*
+        An upload that worked, but not the way it was meant to.
+
+        Separate from the result box on purpose: the result says what arrived, and this
+        says why it was slow and what somebody has to go and fix. Putting the second
+        inside the first is how "nothing is wrong with your files" ends up as a footnote
+        under a red heading that says they were refused.
+      */}
+      {notice && (
+        <p className="rounded-lg bg-gold-100 px-3 py-2 text-[12.5px] text-gold-800">{notice}</p>
+      )}
+
+      {/*
         Green only when something actually arrived.
 
         This box was green whatever happened. The scanner dropped fifty-four files, every
@@ -421,6 +469,21 @@ export function UploadForm({ canClassify }: { canClassify: boolean }) {
         </div>
       )}
 
+      {/*
+        Which file, and how far along.
+
+        This was being tracked on every step of the upload and shown nowhere, so a batch
+        of twenty-seven was a button that said "Uploading…" for two minutes and a person
+        wondering whether to press it again. It matters more now: when the fast path is
+        blocked the files go through the server in groups, which is slower still.
+      */}
+      {progress && (
+        <p className="text-xs text-muted" aria-live="polite">
+          {progress.total > 0 && `${progress.done} of ${progress.total} · `}
+          <span className="truncate">{progress.name}</span>
+        </p>
+      )}
+
       <button
         type="submit"
         disabled={busy || files.length === 0}
@@ -430,6 +493,86 @@ export function UploadForm({ canClassify }: { canClassify: boolean }) {
       </button>
     </form>
   )
+}
+
+/**
+ * The way in when the browser cannot reach storage itself.
+ *
+ * The fast path PUTs each file straight to object storage with a signed URL, because a
+ * 50 MB scan can reach storage no other way — the platform rejects a request body over
+ * 4.5 MB at its edge, before any of our code runs. When that path is blocked, though,
+ * the cap is the only thing standing between the post and the server, and most scanned
+ * mail is nowhere near it: a one-page notice is a few hundred kilobytes.
+ *
+ * So the rest of the batch goes through the ordinary server action instead, in groups
+ * that stay under the cap, carrying the batch that was already opened so the day's post
+ * stays one batch. It is slower and it cannot carry the big ones, and both of those are
+ * said on the screen rather than left to be discovered.
+ *
+ * This does not repair anything. The bucket's CORS policy is still missing the address
+ * this app is being used from, large scans still cannot be uploaded, and the notice says
+ * so in a sentence an administrator can act on. What it does is stop a settings mistake
+ * from being the end of somebody's working day.
+ */
+const RELAY_LIMIT = 4 * 1024 * 1024
+
+async function relayThroughServer(
+  files: File[],
+  label: string,
+  batchId: string,
+  setProgress: (p: { done: number; total: number; name: string } | null) => void,
+): Promise<{ created: number; duplicates: string[]; skipped: string[]; notice: string }> {
+  const skipped: string[] = []
+  const duplicates: string[] = []
+  let created = 0
+
+  const { groups, tooBig } = groupForRelay(files, RELAY_LIMIT)
+  const relayed = groups.flat().length
+
+  for (const f of tooBig) {
+    skipped.push(
+      `${f.name} — ${(f.size / 1024 / 1024).toFixed(1)} MB, too big for the way round. ` +
+        'It needs the storage setting fixed, below.',
+    )
+  }
+
+  let done = tooBig.length
+  for (const g of groups) {
+    setProgress({ done, total: files.length, name: `${g[0].name} (the long way round)` })
+    const fd = new FormData()
+    fd.set('label', label)
+    fd.set('batchId', batchId)
+    g.forEach((f) => fd.append('files', f))
+
+    try {
+      const res = await uploadBatch(fd)
+      created += res.created
+      duplicates.push(...res.duplicates)
+      skipped.push(...res.skipped)
+    } catch (err) {
+      /* A whole group at once, because that is the unit that failed. */
+      const why = err instanceof Error ? err.message : 'the server could not take it'
+      g.forEach((f) => skipped.push(`${f.name} — ${why}`))
+    }
+    done += g.length
+  }
+
+  const notice =
+    'This batch could not be sent straight to storage. ' +
+    (relayed > 0
+      ? `${relayed} file${relayed === 1 ? ' was' : 's were'} sent the long way round, ` +
+        'through the server. '
+      : '') +
+    (tooBig.length > 0
+      ? `${tooBig.length} file${tooBig.length === 1 ? '' : 's'} could not go that way ` +
+        `either, and ${tooBig.length === 1 ? 'is' : 'are'} listed below. `
+      : '') +
+    'Nothing is wrong with the files. For an administrator: the storage bucket\u2019s CORS ' +
+    'policy does not list the address this app is open on, so the browser blocks the ' +
+    'upload before it leaves. Add this site\u2019s address to it and uploads go the fast ' +
+    'way again.'
+
+  return { created, duplicates, skipped, notice }
 }
 
 /**

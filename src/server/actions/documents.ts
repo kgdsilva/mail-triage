@@ -72,14 +72,34 @@ export async function uploadBatch(formData: FormData): Promise<UploadResult> {
 
   if (files.length === 0) throw new Error('No files selected.')
 
-  const batch = await prisma.batch.create({
-    data: {
-      companyGroupId: session.companyGroupId,
-      label,
-      source: 'MANUAL_UPLOAD',
-      uploadedByUserId: session.userId,
-    },
-  })
+  /*
+   * An existing batch, when the form is finishing one it could not finish the fast way.
+   *
+   * When the browser cannot reach object storage, the form stops signing URLs and sends
+   * the rest of the post through here instead — in several calls, because the platform
+   * caps a request body at 4.5 MB and a day's post is far more than that. Each call
+   * carries the batch that was already opened, so twenty-seven scans stay one batch on
+   * the Log rather than arriving as nine batches of three that nobody can reassemble.
+   *
+   * It is still re-checked against the caller's company group: the id made the round
+   * trip through a browser, so it is a claim, not a fact.
+   */
+  const existingBatchId = String(formData.get('batchId') || '').trim()
+  const batch = existingBatchId
+    ? await prisma.batch.findFirst({
+        where: { id: existingBatchId, companyGroupId: session.companyGroupId },
+        select: { id: true },
+      })
+    : await prisma.batch.create({
+        data: {
+          companyGroupId: session.companyGroupId,
+          label,
+          source: 'MANUAL_UPLOAD',
+          uploadedByUserId: session.userId,
+        },
+      })
+
+  if (!batch) throw new Error('That batch could not be found — start a new one.')
 
   const skipped: string[] = []
   const duplicates: string[] = []
