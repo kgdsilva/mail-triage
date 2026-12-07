@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
  * Every check here is something that already went wrong in this office and was found
  * because a person noticed and complained — an approver turned away from adding a bill
  * because his company had nobody to approve it, a question handed over with no question
- * in it, cheques filed under a spend category and quietly doubling the totals. The
+ * in it, cheques filed under a spend category they cannot have. The
  * pattern was always the same: the system knew, and had no way to say so.
  *
  * Zero is shown, not hidden. A screen that lists only problems cannot tell you the

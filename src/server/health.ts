@@ -284,8 +284,8 @@ export async function healthReport(companyGroupId: string): Promise<Finding[]> {
       key: 'cheque-category',
       title: 'Cheques filed under a spend category',
       because:
-        'A cheque is money moving, not a kind of spending. Every total that groups by category counts these twice — quietly, and in the direction that makes spending look higher.',
-      fix: 'Master log: filter to cheques and clear the category.',
+        'A cheque is money moving, not a kind of spending, so a category on one says something false. Nothing totals money by category today, so no report is wrong because of this — what it does is put money arriving inside a spend category, where the count and anyone filtering the log by that category will find it.',
+      fix: 'npx tsx scripts/clear-not-money-categories.ts — counts first, clears with --apply.',
       count: nCheques,
       examples: chequesWithCategory.map(NAME),
       href: '/log',
