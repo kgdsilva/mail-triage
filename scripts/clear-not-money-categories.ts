@@ -109,6 +109,20 @@ async function main() {
       documentType: { select: { code: true } },
       category: { select: { id: true, name: true } },
       entity: { select: { code: true } },
+      /*
+       * Who put the category there.
+       *
+       * The totals alone cannot answer it, and that is the whole question: a machine
+       * that was asked something unanswerable should be overruled, and a person who
+       * filed a cheque under Title & settlement should not. The app records both the
+       * same way — a categorised or recategorised event — and the `via` inside it is
+       * what separates them.
+       */
+      events: {
+        where: { action: { in: ['categorised', 'recategorised'] } },
+        select: { action: true, toValue: true, actorUserId: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      },
     },
     orderBy: { createdAt: 'asc' },
   })
@@ -127,17 +141,38 @@ async function main() {
    */
   const byCategory = new Map<string, number>()
   const byType = new Map<string, number>()
+  const byOrigin = new Map<string, number>()
   let demo = 0
   let withAmount = 0
+
+  /**
+   * The most recent categorisation event's `via`, which is what actually put the
+   * category on the row. No event at all means the category predates the event trail —
+   * an import — and that is reported as its own thing rather than guessed at.
+   */
+  const originOf = (r: (typeof rows)[number]) => {
+    const latest = r.events[0]
+    if (!latest) return 'no event (imported)'
+    const via = (latest.toValue as { via?: string } | null)?.via
+    return via ?? (latest.actorUserId ? 'a person, no via recorded' : 'unknown')
+  }
+
+  /** Set by a person, in the app. These are never touched. */
+  const isByHand = (r: (typeof rows)[number]) => originOf(r) === 'by_hand'
 
   for (const r of rows) {
     const key = r.category?.name ?? '(none)'
     byCategory.set(key, (byCategory.get(key) ?? 0) + 1)
     const t = r.documentType?.code ?? '(no type)'
     byType.set(t, (byType.get(t) ?? 0) + 1)
+    const o = originOf(r)
+    byOrigin.set(o, (byOrigin.get(o) ?? 0) + 1)
     if (r.isDemo) demo += 1
     if (r.amount !== null) withAmount += 1
   }
+
+  const handFiled = rows.filter(isByHand)
+  const clearable = rows.filter((r) => !isByHand(r))
 
   console.log(`  ${rows.length} document(s) carry a spend category they cannot have.`)
   console.log('')
@@ -151,6 +186,11 @@ async function main() {
     console.log(`    ${String(n).padStart(5)}  ${name}`)
   }
   console.log('')
+  console.log('  By origin — who put the category there')
+  for (const [name, n] of [...byOrigin].sort((a, b) => b[1] - a[1])) {
+    console.log(`    ${String(n).padStart(5)}  ${name}`)
+  }
+  console.log('')
   console.log(`  ${withAmount} of them carry an amount, which is what the category totals add up.`)
   if (demo > 0) console.log(`  ${demo} are demo rows.`)
   console.log('')
@@ -161,8 +201,21 @@ async function main() {
   }
   console.log('')
 
+  if (handFiled.length > 0) {
+    console.log(`  ${handFiled.length} were filed by a person in the app and will be left alone.`)
+    for (const r of handFiled.slice(0, 10)) {
+      console.log(`    kept  ${r.category?.name}  ${r.finalFilename ?? r.originalFilename}`)
+    }
+    console.log('')
+  }
+
   if (!apply) {
-    console.log('  Dry run. Nothing was changed. Add --apply to clear them.')
+    console.log(`  Dry run. Nothing was changed. --apply would clear ${clearable.length}.`)
+    return
+  }
+
+  if (clearable.length === 0) {
+    console.log('  Every one of them was filed by a person. Nothing to clear.')
     return
   }
 
@@ -177,7 +230,7 @@ async function main() {
    * a person's instruction, so it carries the same weight.
    */
   let done = 0
-  for (const r of rows) {
+  for (const r of clearable) {
     await prisma.$transaction(async (tx) => {
       await tx.document.update({ where: { id: r.id }, data: { categoryId: null } })
       await tx.documentEvent.create({
@@ -189,13 +242,14 @@ async function main() {
             category: null,
             via: 'by_hand',
             wasCategory: r.category?.name ?? null,
+            wasSetBy: originOf(r),
             why: `a ${r.documentType?.code} cannot carry a spend category`,
           },
         },
       })
     })
     done += 1
-    if (done % 25 === 0) console.log(`    ${done}/${rows.length}`)
+    if (done % 25 === 0) console.log(`    ${done}/${clearable.length}`)
   }
 
   console.log('')
