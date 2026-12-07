@@ -1,0 +1,169 @@
+/**
+ * Clears the spend category off documents that cannot have one.
+ *
+ * ---------------------------------------------------------------------------
+ * What went wrong
+ * ---------------------------------------------------------------------------
+ *
+ * A category here means a *spend* category. A cheque this office received is money
+ * arriving, and spam is not money at all, so for both of them the only honest answer is
+ * none — which is why `needsCategoryWhere` in server/categorise.ts skips both types
+ * today, and why `NOT_MONEY_TYPE_CODES` exists.
+ *
+ * It did not skip them on the first backfill. The reader was asked an unanswerable
+ * question several hundred times and answered it, and those answers are still on the
+ * rows. Every total that groups by category counts them — quietly, and in the direction
+ * that makes spending look higher, because a cheque received is added to money spent.
+ *
+ * The queue was fixed; the rows it had already written were not. This is that cleanup.
+ *
+ * ---------------------------------------------------------------------------
+ * Running it
+ * ---------------------------------------------------------------------------
+ *
+ *   npx tsx scripts/clear-not-money-categories.ts              # counts, writes nothing
+ *   npx tsx scripts/clear-not-money-categories.ts --apply      # clears them
+ *
+ * It goes through scripts/db-target.ts first, so it prints which database it is about
+ * to touch and refuses production unless ALLOW_PRODUCTION_DB=1 is set.
+ *
+ * A dry run is the default because the category it removes is not recoverable from the
+ * row afterwards — it is recoverable from the event this writes, which is the point of
+ * writing one.
+ */
+
+import 'dotenv/config'
+import { prisma } from '../src/server/db/client'
+import { checkTarget, requireSafeTarget } from './db-target'
+
+/** The two types that can never carry a spend category. Kept in step with server/money.ts. */
+const NOT_MONEY = ['CHECK', 'SPAM']
+
+const apply = process.argv.includes('--apply')
+
+/*
+ * The guard refuses on a write, not on a read.
+ *
+ * A dry run changes nothing, and making it ask for ALLOW_PRODUCTION_DB teaches you to
+ * set that flag by reflex before you have seen a single number — which is the habit the
+ * guard exists to prevent. It still prints the host either way, because seeing the host
+ * is the part that actually stops the accident.
+ */
+if (apply) requireSafeTarget('clear the spend category on cheques and spam')
+else checkTarget('count cheques and spam carrying a spend category')
+
+async function main() {
+  const rows = await prisma.document.findMany({
+    where: {
+      deletedAt: null,
+      categoryId: { not: null },
+      documentType: { code: { in: NOT_MONEY } },
+    },
+    select: {
+      id: true,
+      finalFilename: true,
+      originalFilename: true,
+      amount: true,
+      isDemo: true,
+      documentType: { select: { code: true } },
+      category: { select: { id: true, name: true } },
+      entity: { select: { code: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  })
+
+  if (rows.length === 0) {
+    console.log('  Nothing to do: no cheque or spam carries a spend category.')
+    return
+  }
+
+  /*
+   * Printed as a breakdown rather than a total, because the total alone cannot tell you
+   * whether this is the known backfill mistake or something else. "123 of them say
+   * Other" is the shape of a machine that was asked a question it could not answer;
+   * a spread across fifteen real categories would mean somebody had been filing them by
+   * hand, and this script would be wrong to run.
+   */
+  const byCategory = new Map<string, number>()
+  const byType = new Map<string, number>()
+  let demo = 0
+  let withAmount = 0
+
+  for (const r of rows) {
+    const key = r.category?.name ?? '(none)'
+    byCategory.set(key, (byCategory.get(key) ?? 0) + 1)
+    const t = r.documentType?.code ?? '(no type)'
+    byType.set(t, (byType.get(t) ?? 0) + 1)
+    if (r.isDemo) demo += 1
+    if (r.amount !== null) withAmount += 1
+  }
+
+  console.log(`  ${rows.length} document(s) carry a spend category they cannot have.`)
+  console.log('')
+  console.log('  By type')
+  for (const [code, n] of [...byType].sort((a, b) => b[1] - a[1])) {
+    console.log(`    ${String(n).padStart(5)}  ${code}`)
+  }
+  console.log('')
+  console.log('  By category')
+  for (const [name, n] of [...byCategory].sort((a, b) => b[1] - a[1])) {
+    console.log(`    ${String(n).padStart(5)}  ${name}`)
+  }
+  console.log('')
+  console.log(`  ${withAmount} of them carry an amount, which is what the category totals add up.`)
+  if (demo > 0) console.log(`  ${demo} are demo rows.`)
+  console.log('')
+  console.log('  First five')
+  for (const r of rows.slice(0, 5)) {
+    const name = r.finalFilename ?? r.originalFilename
+    console.log(`    ${r.entity?.code ?? '--'}  ${r.category?.name}  ${name}`)
+  }
+  console.log('')
+
+  if (!apply) {
+    console.log('  Dry run. Nothing was changed. Add --apply to clear them.')
+    return
+  }
+
+  /*
+   * One transaction per document rather than one updateMany, because each row needs its
+   * own event carrying the category that was removed. `updateMany` cannot write them,
+   * and a mass update with no trail would leave the log unable to answer "what was this
+   * filed as before" — which is the one question somebody will ask if a total moves.
+   *
+   * `via: 'by_hand'` is what the app writes for a person's own correction, and it is
+   * what keeps a later automatic pass from overwriting it. This is a correction made on
+   * a person's instruction, so it carries the same weight.
+   */
+  let done = 0
+  for (const r of rows) {
+    await prisma.$transaction(async (tx) => {
+      await tx.document.update({ where: { id: r.id }, data: { categoryId: null } })
+      await tx.documentEvent.create({
+        data: {
+          documentId: r.id,
+          actorUserId: null,
+          action: 'recategorised',
+          toValue: {
+            category: null,
+            via: 'by_hand',
+            wasCategory: r.category?.name ?? null,
+            why: `a ${r.documentType?.code} cannot carry a spend category`,
+          },
+        },
+      })
+    })
+    done += 1
+    if (done % 25 === 0) console.log(`    ${done}/${rows.length}`)
+  }
+
+  console.log('')
+  console.log(`  Cleared ${done}. Each one carries an event saying what it was filed as.`)
+}
+
+main()
+  .catch((err) => {
+    console.error(err)
+    process.exitCode = 1
+  })
+  .finally(() => prisma.$disconnect())
