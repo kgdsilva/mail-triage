@@ -78,7 +78,7 @@ export const HELP: Record<string, Help> = {
     title: 'What is this queue?',
     body: [
       'Money that nobody has ruled on yet. The reader thinks each of these involves money; you decide what it actually is.',
-      'Needs payment sends it to the approver for that company. If that company has no approver assigned, the button refuses and says so — a bill waiting on nobody is the failure this whole workflow exists to prevent.',
+      'Send to approver hands it to the approver for that company. If that company has no approver assigned, the button refuses and says so — a bill waiting on nobody is the failure this whole workflow exists to prevent.',
       'Not a bill is for a statement, a notice with nothing owed, a confirmation. Needs other action is for real work that is not a payment: a form to return, a dispute. Hand that to a person by name.',
       'Questions somebody put your name on sit at the top of this tab, above the queue. Answering leaves your reply on the document, where whoever asked will read it.',
       'An amber or red band means another document in the log has the same company, vendor and amount. It is a warning, not a verdict — a monthly notice looks the same as a double-billing — so open the other one and decide.',

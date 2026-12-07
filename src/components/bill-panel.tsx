@@ -283,7 +283,7 @@ export function BillPanel({
                 onClick={() => setAsking((v) => (v === 'NEEDS_REVIEW' ? null : 'NEEDS_REVIEW'))}
               >
                 <CircleHelp className="size-3.5" aria-hidden />
-                Ask
+                Ask and send back
               </button>
               <button
                 type="button"
@@ -332,7 +332,7 @@ export function BillPanel({
                 onClick={() => setAsking((v) => (v === 'CARD' ? null : 'CARD'))}
                 className="font-semibold text-navy-700 underline"
               >
-                Already paid by card
+                Approve — paid by card
               </button>
             </p>
           )}

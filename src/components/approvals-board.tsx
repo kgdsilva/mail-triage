@@ -676,7 +676,7 @@ function Row({
                 onClick={() => onOpen('NEEDS_REVIEW')}
                 className="rounded-lg border border-line px-2.5 py-1 text-[12px] font-semibold text-muted transition-colors hover:border-navy-500 hover:bg-navy-50 hover:text-navy-700"
               >
-                Ask
+                Ask and send back
               </button>
               <button
                 type="button"

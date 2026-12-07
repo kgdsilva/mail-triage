@@ -175,7 +175,7 @@ function Row({
             <p className="mt-1 line-clamp-2 text-[12.5px] text-muted">{row.summary}</p>
           )}
 
-          {/* Before "Needs payment" is pressed, because that is the click that sets a
+          {/* Before "Send to approver" is pressed, because that is the click that sets a
               second payment of the same bill in motion. */}
           {row.duplicates.length > 0 && (
             <div className="mt-1.5">
@@ -238,7 +238,7 @@ function Row({
               }
             >
               <Check className="size-3.5" aria-hidden />
-              Needs payment
+              Send to approver
             </button>
             <button
               type="button"
@@ -307,7 +307,7 @@ function Row({
               onClick={() => act(() => markNeedsPayment(row.id, undefined, amount))}
             >
               <Check className="size-3.5" aria-hidden />
-              Send for approval
+              Send to approver
             </button>
             <button type="button" className={BTN.quiet} onClick={() => setAsking(null)}>
               Cancel

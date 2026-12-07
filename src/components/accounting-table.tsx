@@ -263,7 +263,7 @@ function Row({
               className={`ml-auto ${paying ? BTN.secondary : BTN.done}`}
             >
               <Wallet className="size-3.5" aria-hidden />
-              {paying ? 'Cancel' : 'Mark as paid'}
+              {paying ? 'Cancel' : 'Record the payment'}
             </button>
           )}
         </div>
