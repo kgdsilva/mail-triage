@@ -46,14 +46,15 @@ export const HELP: Record<string, Help> = {
   approvals: {
     title: 'What am I deciding here?',
     body: [
-      'Everything waiting on you, for the companies assigned to you: bills to clear, bills you asked a question about, and questions somebody asked you. All three are on the first tab, because all three are waiting on you — the other tabs only filter it.',
+      'Everything waiting on you, for the companies assigned to you: bills to clear, bills you asked a question about, and questions somebody asked you. All three are on the first tab, because all three are waiting on you — the second tab only filters it.',
       'You are clearing a bill for payment, not paying it — the accountant pays and records it afterwards.',
       'The three totals at the top say what to open first: overdue, due this week, waiting in total. Bills are grouped the same way.',
       'Approve clears it. Deny means do not pay, and your reason is kept and shown to the accountant. Send back is a question rather than a decision — it returns to the office with your note and can come round again.',
       'Preview opens the invoice. Approving without opening it is possible, and recorded as such.',
       'If you would rather not use the mouse: J and K move between bills, Enter opens one, A approves, R asks a question, D denies, Esc closes. They do nothing while you are typing.',
       'A band above the buttons means you may already have this bill. Open the document it names before approving — the band says whether that one has already been paid.',
-      'Where each one goes: approved moves to Approved and waits on the accountant to pay; denied moves to Denied; a question stays on your list, under Your questions, until the office answers. The screen says so each time you act.',
+      'Where each one goes: approved waits on the accountant to pay; denied is refused and nobody pays it; a question stays on your list, under Waiting on an answer, until the office answers. The screen says so each time you act.',
+      'What you have already decided is not a tab here — it is history, and it is in the Master log, under the Approval filter. The link beside the company picker goes straight to it.',
     ],
   },
 
@@ -91,7 +92,8 @@ export const HELP: Record<string, Help> = {
       'Everything an approver has cleared and nobody has settled yet. Each row shows who approved it and when.',
       'Make the payment in QuickBooks, then record it here: the amount, the date the money actually left, how it was paid, and the cheque number or reference. The date is the day the money moved, not the day you typed it in.',
       'Attach the receipt to the payment. It stays on the payment rather than becoming another document, so a proof of payment never turns up in the triage queue asking to be classified.',
-      'Recording it moves the bill to Paid, where it stays with its proof. Nothing else has to be done to it.',
+      'Recording it finishes the bill: it leaves this list and keeps its proof. Nothing else has to be done to it.',
+      'What is already paid, and what an approver refused, are not tabs here — nothing in either is waiting on you. Both are in the Master log, under the Approval and Payment filters, and the two links beside the company picker go straight to them.',
     ],
   },
 
@@ -102,16 +104,6 @@ export const HELP: Record<string, Help> = {
       'It is here so you can see what to chase and who to chase. A bill that was sent back shows the note that came with it, which is usually the answer to “why is this still here”.',
     ],
   },
-
-  'accounting.done': {
-    title: 'What is in here?',
-    body: [
-      'Everything finished: what you paid, with who recorded it and the proof, and what an approver refused, with the reason they gave.',
-      'Both in one place because nothing is owed on either, and because a refusal that disappeared would look exactly like a bill nobody had decided yet. Each row says which it was.',
-      'Use the company filter and Export CSV in the log when somebody asks what a company paid over a period.',
-    ],
-  },
-
 
   'accounting.checks': {
     title: 'Why are cheques separate?',

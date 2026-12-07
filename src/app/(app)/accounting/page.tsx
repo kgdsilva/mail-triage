@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { PageHelp } from '@/components/page-help'
 import { FlowStrip } from '@/components/flow-strip'
 import type { ApprovalStatus } from '@/generated/prisma/enums'
@@ -48,30 +49,36 @@ export const dynamic = 'force-dynamic'
  * same move the approver's screen made for the same reason: a tab you have to remember
  * to click is a tab you do not click.
  *
- * Denied and Paid were two tabs for one question — what is finished — and the row says
- * which it was, in words, in its own colour. Nothing is owed on either.
+ * Denied and Paid were two tabs for one question — what is finished — and both have
+ * since left this screen for the log.
  */
 /*
- * Five tabs, of which he worked two.
+ * Two tabs, and both of them are work.
  *
  * "Waiting on approval" was a tab he never acted on — it was there to tell him what is
  * coming, which is a sentence, not a queue. It is now the line under the list.
  *
- * "Paid or refused" held two different questions and could answer neither: what went
- * out, and what was stopped. They are separate tabs.
+ * Paid and Refused were history: nothing in either waits on anybody, and he opened them
+ * to look something up, not to do anything. Looking something up is what the log is
+ * for, and the log can now be asked both questions — approval=APPROVED&paid=yes, and
+ * approval=DENIED — which no screen could answer before. The links below the tabs go
+ * straight there, and an old ?tab=paid bookmark is redirected rather than dropped.
  *
  * "Checks received" is money arriving, which is a different job from bills going out,
  * and it has been empty. It appears when something is in it.
  */
-const TABS = ['decide', 'ready', 'paid', 'refused', 'checks'] as const
-type Tab = (typeof TABS)[number]
+const TABS = ['decide', 'ready', 'checks'] as const
 
 /*
- * "Denied" sits next to "Ready to pay" on purpose: the two together are the whole
- * question this screen answers — what to pay, and what not to. A refused bill used to
- * appear in none of these tabs at all. It simply left "Waiting on approval" and was
- * gone, so from here a refusal and a bill nobody had decided yet looked identical.
+ * The two questions the tabs used to answer, as log queries.
+ *
+ * `paid=yes` is a payment on record, not `status: DONE` — which is what the Paid tab
+ * tested, and which a bill can reach without any money having been recorded against it.
  */
+const LOG_PAID = '/log?approval=APPROVED&paid=yes'
+const LOG_REFUSED = '/log?approval=DENIED'
+type Tab = (typeof TABS)[number]
+
 /*
  * "Is it a bill?" rather than "To decide", because the board is already called "Needs a
  * decision" and two screens whose names both mean "somebody must decide" is the thing
@@ -91,8 +98,6 @@ type Tab = (typeof TABS)[number]
 const LABELS: Record<Tab, string> = {
   decide: 'Is it a bill?',
   ready: 'To pay',
-  paid: 'Paid',
-  refused: 'Refused',
   checks: 'Checks received',
 }
 
@@ -108,8 +113,6 @@ const BLURBS: Record<Tab, string> = {
     'Mail that mentions money, before anyone has said whether it has to be paid. This one is yours to decide.',
   ready:
     'Approved and cleared. These are yours to pay — nothing here is waiting on anybody else.',
-  paid: 'What went out, with the date, the method and the reference you recorded.',
-  refused: 'Bills an approver stopped, with the reason they gave. Do not pay these.',
   checks: 'Money that came in — cheques received, not bills going out.',
 }
 
@@ -122,6 +125,15 @@ export default async function AccountingPage({
   const { tab, entity } = await searchParams
 
   /*
+   * Paid and Refused used to be tabs here. Anyone holding a bookmark, or a link somebody
+   * pasted into an email, is sent to the same list in the log rather than silently
+   * landing on "Is it a bill?" and wondering where their bills went.
+   */
+  if (tab === 'paid' || tab === 'refused') {
+    redirect(tab === 'paid' ? LOG_PAID : LOG_REFUSED)
+  }
+
+  /*
    * "To decide" is the landing tab because it is the first question of the day: is this
    * a bill at all. Ready to pay is the second. Before this the decision lived on a
    * different screen the accountant could not even open.
@@ -130,24 +142,13 @@ export default async function AccountingPage({
   const scope = await visibleEntityIds(session)
   const chosen = narrowEntityChoice(entity, scope)
 
-  const [bills, refused, counts, entities, settler, approverFor, categories] = await Promise.all([
-    /* Approved: the ones still to pay, or the ones already paid. */
-    active === 'refused'
-      ? Promise.resolve([])
-      : listBills(session, {
-          statuses: ['APPROVED'] as ApprovalStatus[],
-          entityId: chosen,
-          settled: active === 'paid',
-        }),
-    /*
-     * Refusals, read separately because they are the one thing on this screen that is
-     * finished without money having moved — so they cannot share the `settled` filter
-     * the paid bills need. A refusal is shown whether or not money ever moved: a denied
-     * bill that somehow carries a payment is the one row somebody most needs to see.
-     */
-    active === 'refused'
-      ? listBills(session, { statuses: ['DENIED'], entityId: chosen })
-      : Promise.resolve([]),
+  const [bills, counts, entities, settler, approverFor, categories] = await Promise.all([
+    /* Cleared and still owed: the only bills this screen now draws. */
+    listBills(session, {
+      statuses: ['APPROVED'] as ApprovalStatus[],
+      entityId: chosen,
+      settled: false,
+    }),
     billCounts(session, chosen),
     visibleEntities(session),
     settlerOf(session.companyGroupId),
@@ -256,8 +257,6 @@ export default async function AccountingPage({
   const count: Record<Tab, number> = {
     decide: decideCount,
     ready: counts.approvedUnpaid,
-    paid: counts.paid,
-    refused: counts.denied,
     checks: checksTotal,
   }
 
@@ -276,7 +275,7 @@ export default async function AccountingPage({
     ...decideRows.map((d) => d.id),
   ])
 
-  const accountingRows: AccountingBill[] = [...bills, ...refused].map((d) => ({
+  const accountingRows: AccountingBill[] = bills.map((d) => ({
     id: d.id,
     title: d.finalFilename ?? d.originalFilename,
     vendorName: d.vendor?.name ?? d.payeeName ?? null,
@@ -364,7 +363,7 @@ export default async function AccountingPage({
         current={
           active === 'decide'
             ? 'decide'
-            : active === 'paid' || active === 'refused' || active === 'checks'
+            : active === 'checks'
               ? 'paid'
               : 'pay'
         }
@@ -414,6 +413,20 @@ export default async function AccountingPage({
         </div>
 
         <CompanyPicker entities={entities} value={chosen} />
+
+        {/*
+          Where the two retired tabs went. A link rather than a tab, because neither is
+          work: nothing in either is waiting on him, and he came to look something up.
+          Shown with their counts so the screen still says how much is there.
+        */}
+        <span className="flex items-center gap-3 text-[12.5px] text-subtle">
+          <Link href={LOG_PAID} className="underline hover:text-navy-700">
+            {counts.paid} paid
+          </Link>
+          <Link href={LOG_REFUSED} className="underline hover:text-navy-700">
+            {counts.denied} refused
+          </Link>
+        </span>
 
         {active === 'ready' && readyTotal > 0 && (
           <span className="tabular rounded-full bg-ok-100 px-3 py-1.5 text-[12.5px] font-semibold text-ok-700">

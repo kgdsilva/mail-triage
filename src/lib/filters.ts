@@ -1,4 +1,4 @@
-import type { Disposition, DocStatus } from '@/generated/prisma/enums'
+import type { ApprovalStatus, Disposition, DocStatus } from '@/generated/prisma/enums'
 import type { LogFilters } from '@/server/documents'
 
 /**
@@ -15,6 +15,11 @@ export function parseFilters(sp: URLSearchParams): LogFilters {
   }
 
   const view = sp.get('view')
+
+  // Only the four statuses the enum has, plus `none`. An unknown value in the URL would
+  // otherwise reach Prisma as an enum it does not know and fail the whole page.
+  const APPROVALS = ['PENDING', 'APPROVED', 'DENIED', 'NEEDS_REVIEW', 'none'] as const
+  const payment = sp.get('paid')
 
   // `none` is the drill-down's way of naming the documents that never got an entity or
   // a type. Kept out of the id lists, which would otherwise look for an entity with
@@ -43,6 +48,10 @@ export function parseFilters(sp: URLSearchParams): LogFilters {
     typeIsNull,
     statuses: list('status') as DocStatus[],
     dispositions: list('disposition') as Disposition[],
+    approvals: list('approval').filter((v): v is (typeof APPROVALS)[number] =>
+      (APPROVALS as readonly string[]).includes(v),
+    ) as (ApprovalStatus | 'none')[],
+    payment: payment === 'yes' ? 'paid' : payment === 'no' ? 'unpaid' : undefined,
     dateFrom: date('from'),
     dateTo: date('to'),
     view: view === 'segregated' || view === 'all' ? view : 'main',

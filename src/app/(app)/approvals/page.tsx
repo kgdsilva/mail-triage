@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { PageHelp } from '@/components/page-help'
 import type { ApprovalStatus } from '@/generated/prisma/enums'
 import { billCounts, handedToCount, listBills, listHandedTo } from '@/server/approvals'
@@ -94,17 +95,18 @@ const TABS = [
     blurb:
       'Bills you asked about, where nobody has answered yet. The moment somebody does, the bill moves back to To approve.',
   },
-  {
-    key: 'decided',
-    label: 'Done',
-    statuses: ['APPROVED', 'DENIED'] as ApprovalStatus[],
-    blurb:
-      'What you decided over the last 90 days, and what happened to it since. Anything older is in the Archive.',
-  },
 ] as const
 
-/** How far back "Done" reaches. Older decisions are a search, not a list. */
-const DONE_DAYS = 90
+/*
+ * Where "Done" went.
+ *
+ * It was a tab of decisions already made: nothing in it waits on the approver, and he
+ * opened it to look something up. The log answers that now — and answers it without the
+ * 90-day wall the tab had, which is the question the tab could not take: "what did we
+ * refuse last year". His companies are the only ones he sees there, the same cut this
+ * screen makes.
+ */
+const LOG_DECIDED = '/log?approval=APPROVED,DENIED'
 
 export default async function ApprovalsPage({
   searchParams,
@@ -113,6 +115,10 @@ export default async function ApprovalsPage({
 }) {
   const session = await requireApprover()
   const { tab, entity } = await searchParams
+
+  // An old ?tab=decided bookmark lands on the same list in the log, rather than quietly
+  // dropping him on To approve with no idea where his decisions went.
+  if (tab === 'decided') redirect(LOG_DECIDED)
 
   const active = TABS.find((t) => t.key === tab) ?? TABS[0]
   const scope = await visibleEntityIds(session)
@@ -127,10 +133,8 @@ export default async function ApprovalsPage({
     listBills(session, {
       statuses: [...active.statuses],
       entityId: chosen,
-      // A decided bill stays on Done after it is paid; the open queues are only what is
-      // still open.
-      settled: active.key === 'decided' ? undefined : false,
-      ...(active.key === 'decided' ? { decidedWithinDays: DONE_DAYS } : {}),
+      // Both remaining queues are what is still open.
+      settled: false,
     }),
     /*
      * The open questions, fetched whichever tab is showing, because both of the first
@@ -139,7 +143,12 @@ export default async function ApprovalsPage({
      * rather than in a column a count could filter on.
      */
     listBills(session, { statuses: ['NEEDS_REVIEW'], entityId: chosen, settled: false }),
-    billCounts(session, chosen, DONE_DAYS),
+    /*
+     * No window on the decided counts any more. They label a link into the log, which is
+     * not windowed either, and a count that disagrees with the list it labels is read
+     * first and believed.
+     */
+    billCounts(session, chosen),
     visibleEntities(session),
     showsHandovers ? listHandedTo(session) : Promise.resolve([]),
     handedToCount(session),
@@ -247,17 +256,11 @@ export default async function ApprovalsPage({
   const visibleRows =
     active.key === 'pending'
       ? rows.filter((r) => r.status !== 'NEEDS_REVIEW' || Boolean(r.answeredBy))
-      : active.key === 'questions'
-        ? rows.filter((r) => !r.answeredBy)
-        : rows
+      : rows.filter((r) => !r.answeredBy)
 
   // Each tab counts exactly what it shows.
   const tabCount = (key: (typeof TABS)[number]['key']) =>
-    key === 'pending'
-      ? counts.pending + answeredOpen + handedCount
-      : key === 'questions'
-        ? unanswered
-        : counts.approvedUnpaid + counts.paid + counts.denied
+    key === 'pending' ? counts.pending + answeredOpen + handedCount : unanswered
 
   return (
     <div className="mx-auto max-w-[1100px] space-y-4">
@@ -328,6 +331,11 @@ export default async function ApprovalsPage({
 
         {entities.length > 1 && <CompanyPicker entities={entities} value={chosen} />}
 
+        {/* What he already decided, which is history rather than work. */}
+        <Link href={LOG_DECIDED} className="text-[12.5px] text-subtle underline hover:text-navy-700">
+          {counts.approvedUnpaid + counts.paid + counts.denied} already decided
+        </Link>
+
       </div>
 
       {/*
@@ -350,16 +358,10 @@ export default async function ApprovalsPage({
         emptyText={
           active.key === 'pending'
             ? 'Nothing is waiting on you. When a bill is cleared as a bill, it arrives here.'
-            : active.key === 'questions'
-              ? 'You are not waiting on an answer from anybody.'
-              : 'You have not decided anything in the last 90 days.'
+            : 'You are not waiting on an answer from anybody.'
         }
         totalLabel={
-          active.key === 'pending'
-            ? 'waiting on you'
-            : active.key === 'questions'
-              ? 'waiting on an answer'
-              : 'you have decided'
+          active.key === 'pending' ? 'waiting on you' : 'waiting on an answer'
         }
         canDecide={canApprove(session.role)}
         showCompany={entities.length > 1}

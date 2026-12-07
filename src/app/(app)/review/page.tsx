@@ -30,6 +30,11 @@ export default async function ReviewPage({
 }) {
   const session = await requireTriage()
   const { show, entity, removed } = await searchParams
+  /*
+   * "All" was this screen's third tab: every document, decided or not, which is the
+   * Master log with fewer filters and no way to search it. It is now a link there.
+   * The flag stays, because the export and an old ?show=all link still reach it.
+   */
   const includeDecided = show === 'all'
   const notFiledOnly = show === 'notfiled'
 
@@ -141,7 +146,13 @@ export default async function ReviewPage({
             active={notFiledOnly}
             label={`Not filed ${notFiledCount}`}
           />
-          <Tab href={buildHref({ entity, show: 'all' })} active={includeDecided} label="All" />
+          {/* The old "All" tab, as what it always was: a way into the log. */}
+          <Link
+            href={entity ? `/log?entity=${entity}` : '/log'}
+            className="rounded-full px-2.5 py-1 font-semibold text-subtle underline transition-colors hover:text-navy-700"
+          >
+            Everything, in the log
+          </Link>
         </span>
 
         <span className="flex items-center gap-1.5">

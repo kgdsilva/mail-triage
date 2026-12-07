@@ -1,5 +1,11 @@
 import { Prisma } from '@/generated/prisma/client'
-import type { ActionKind, Disposition, DispositionReason, DocStatus } from '@/generated/prisma/enums'
+import type {
+  ActionKind,
+  ApprovalStatus,
+  Disposition,
+  DispositionReason,
+  DocStatus,
+} from '@/generated/prisma/enums'
 import { prisma } from '@/server/db/client'
 
 export type LogFilters = {
@@ -25,6 +31,22 @@ export type LogFilters = {
   /** Inclusive money range, in dollars. Either end may be omitted. */
   amountMin?: number
   amountMax?: number
+  /**
+   * Where a bill stands with its approver.
+   *
+   * `none` is the documents that never carried a status at all — a cheque, a notice,
+   * anything nobody had to clear. Carrying a status is what makes a document a bill;
+   * see approvalFor in this file.
+   */
+  approvals?: (ApprovalStatus | 'none')[]
+  /**
+   * Whether money has actually left against the document.
+   *
+   * `unpaid` means a bill with nothing paid against it, not every document without a
+   * payment — otherwise picking it would return the whole archive, cheques and notices
+   * included, and answer nobody's question.
+   */
+  payment?: 'paid' | 'unpaid'
   /**
    * A hard boundary, not a filter: the entities this person may see at all.
    *
@@ -106,6 +128,34 @@ export async function buildWhere(
 
   if (filters.statuses?.length) where.status = { in: filters.statuses }
   if (filters.dispositions?.length) where.disposition = { in: filters.dispositions }
+
+  /*
+   * Approval and payment, the two questions the log could not answer.
+   *
+   * "What did we pay last quarter" and "what did the approver refuse" both used to live
+   * only in a tab on somebody else's screen, which meant that leaving that screen lost
+   * them. They are properties of the document, so they belong here.
+   */
+  if (filters.approvals?.length) {
+    const named = filters.approvals.filter((a): a is ApprovalStatus => a !== 'none')
+    const wantsNone = filters.approvals.includes('none')
+    const clauses: Prisma.DocumentWhereInput[] = []
+    if (named.length) clauses.push({ approvalStatus: { in: named } })
+    if (wantsNone) clauses.push({ approvalStatus: null })
+    // One clause can go straight on the where; two have to be an OR, since a document
+    // cannot be both null and APPROVED.
+    if (clauses.length === 1) Object.assign(where, clauses[0])
+    else where.OR = clauses
+  }
+
+  if (filters.payment === 'paid') where.payments = { some: {} }
+  if (filters.payment === 'unpaid') {
+    where.payments = { none: {} }
+    // AND rather than `where.approvalStatus`, which the approval filter above may
+    // already have set. Assigning would silently throw that choice away; an AND lets
+    // the two narrow each other, and an impossible pair honestly returns nothing.
+    where.AND = [{ approvalStatus: { not: null } }]
+  }
 
   if (filters.dateFrom || filters.dateTo) {
     where.documentDate = {

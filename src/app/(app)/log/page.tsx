@@ -80,6 +80,12 @@ export default async function LogPage({
     Boolean(filters.q?.trim()) ||
     Boolean(filters.vendorIds?.length) ||
     Boolean(filters.categoryIds?.length) ||
+    // Approval and payment are the same kind of question: somebody already knows what
+    // they are after — "what did we refuse" — and showing them company cards first puts
+    // a click between them and the answer. These two also carry the links that replaced
+    // the Paid, Refused and Done tabs, and a tab landed on a list.
+    Boolean(filters.approvals?.length) ||
+    filters.payment !== undefined ||
     filters.amountMin !== undefined ||
     filters.amountMax !== undefined
   const entitySel = filters.entityIsNull ? 'none' : (filters.entityIds?.[0] ?? null)

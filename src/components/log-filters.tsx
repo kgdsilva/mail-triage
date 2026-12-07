@@ -74,6 +74,8 @@ export function LogFilters({
   const activeCount =
     selected('status').size +
     selected('disposition').size +
+    selected('approval').size +
+    (sp.get('paid') ? 1 : 0) +
     (sp.get('q') ? 1 : 0)
 
   return (
@@ -201,6 +203,41 @@ export function LogFilters({
           selected={selected('status')}
           onToggle={(v) => toggle('status', v)}
         />
+
+        {/*
+          Approval and payment. These two used to be tabs on the accountant's and the
+          approver's screens, which meant that "what did we refuse last year" could only
+          be asked by someone holding that role, standing on that page. They are facts
+          about the document, so they are questions the log should answer.
+        */}
+        <FilterGroup
+          label="Approval"
+          options={[
+            { id: 'PENDING', label: 'To approve' },
+            { id: 'APPROVED', label: 'Approved' },
+            { id: 'DENIED', label: 'Refused' },
+            { id: 'NEEDS_REVIEW', label: 'Sent back' },
+            { id: 'none', label: 'Not a bill' },
+          ]}
+          selected={selected('approval')}
+          onToggle={(v) => toggle('approval', v)}
+        />
+        <FilterGroup
+          label="Payment"
+          options={[
+            { id: 'yes', label: 'Paid' },
+            { id: 'no', label: 'Still owed' },
+          ]}
+          selected={selected('paid')}
+          // Paid and still owed cannot both be true, so picking one replaces the other
+          // instead of adding to it.
+          onToggle={(v) =>
+            apply((next) => {
+              if (selected('paid').has(v)) next.delete('paid')
+              else next.set('paid', v)
+            })
+          }
+        />
         </>
         )}
 
@@ -213,6 +250,8 @@ export function LogFilters({
                   const next = new URLSearchParams(sp)
                   next.delete('status')
                   next.delete('disposition')
+                  next.delete('approval')
+                  next.delete('paid')
                   next.delete('q')
                   next.delete('from')
                   next.delete('to')
