@@ -239,7 +239,7 @@ function serialize(
     events: {
       action: string
       toValue: unknown
-      actor: { name: string | null; email: string } | null
+      actor: { id: string; name: string | null; email: string } | null
     }[]
   },
   viewerId: string,

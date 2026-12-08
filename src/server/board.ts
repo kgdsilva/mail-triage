@@ -67,7 +67,7 @@ export const BOARD_INCLUDE = {
       action: true,
       createdAt: true,
       toValue: true,
-      actor: { select: { name: true, email: true } },
+      actor: { select: { id: true, name: true, email: true } },
     },
   },
 } satisfies Prisma.DocumentInclude

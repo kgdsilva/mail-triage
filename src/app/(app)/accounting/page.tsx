@@ -7,7 +7,7 @@ import { billCounts, listBills, listHandedTo } from '@/server/approvals'
 import { narrowEntityChoice, visibleEntities, visibleEntityIds } from '@/server/scope'
 import { canApprove, canSettle, requireSettler } from '@/server/session'
 import { prisma } from '@/server/db/client'
-import { countToDecide, exchange, handoff, listToDecide, toDecideWhere } from '@/server/to-decide'
+import { answerToMe, countToDecide, exchange, handoff, listToDecide, toDecideWhere } from '@/server/to-decide'
 import { canAddBill, canTriagePayments } from '@/server/session'
 import { AddBill } from '@/components/add-bill'
 import { supportsDirectUpload } from '@/server/storage'
@@ -238,6 +238,24 @@ export default async function AccountingPage({
       : Promise.resolve([]),
   ])
 
+  /*
+   * The replies to questions this person asked, read from the same rows the queue below
+   * is built from — so the block and the list cannot disagree about what is there.
+   */
+  const myAnswers = decideRows
+    .map((d) => {
+      const answer = answerToMe(d, session.userId)
+      return answer
+        ? {
+            id: d.id,
+            title: d.finalFilename ?? d.originalFilename,
+            companyCode: d.entity?.code ?? null,
+            ...answer,
+          }
+        : null
+    })
+    .filter((a): a is NonNullable<typeof a> => a !== null)
+
   const handovers: Handover[] = handed.map((d) => ({
     id: d.id,
     title: d.finalFilename ?? d.originalFilename,
@@ -444,6 +462,37 @@ export default async function AccountingPage({
         <ChecksTable rows={checkRows} />
       ) : active === 'decide' ? (
         <>
+          {/*
+            Answers to questions you asked, above the queue they are about.
+
+            Answering clears the assignment and the document returns looking exactly as
+            it left: the reply was a green line on one row of thirty-six, with no count
+            and no heading. Nothing on this screen changed when it arrived — the tab's
+            number does not move, because the document was already being counted — so
+            the only thing that announced it was the twice-daily email.
+          */}
+          {myAnswers.length > 0 && (
+            <section className="mb-3 space-y-1.5">
+              <h2 className="px-1 text-[12.5px] font-bold uppercase tracking-wide text-ok-700">
+                Answers for you · {myAnswers.length}
+              </h2>
+              {myAnswers.map((a) => (
+                <div key={a.id} className="rounded-xl border border-ok-700/30 bg-ok-100 px-3 py-2.5">
+                  <p className="text-[13px] text-ok-700">
+                    <span className="font-bold">{a.by} answered:</span> {a.note}
+                  </p>
+                  {a.asked && (
+                    <p className="mt-0.5 text-[12px] text-ok-700/80">You asked: {a.asked}</p>
+                  )}
+                  <p className="mt-1 truncate text-[12px] text-muted">
+                    {a.companyCode ? `${a.companyCode} · ` : ''}
+                    {a.title} — decide it below.
+                  </p>
+                </div>
+              ))}
+            </section>
+          )}
+
           {/* The questions somebody put your name on, above the queue they are about. */}
           {handovers.length > 0 && (
             <section className="mb-3 space-y-2">

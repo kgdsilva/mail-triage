@@ -117,7 +117,9 @@ const SELECT = {
       action: true,
       createdAt: true,
       toValue: true,
-      actor: { select: { name: true, email: true } },
+      /* The id as well as the name: "did I ask this" is a question about identity, and
+         comparing display names would get it wrong for two people called Chris. */
+      actor: { select: { id: true, name: true, email: true } },
     },
   },
 } satisfies Prisma.DocumentSelect
@@ -125,7 +127,7 @@ const SELECT = {
 type EventRow = {
   action: string
   toValue: unknown
-  actor: { name: string | null; email: string } | null
+  actor: { id: string; name: string | null; email: string } | null
 }
 
 const whoSaid = (e: EventRow) => e.actor?.name?.trim() || e.actor?.email || 'Somebody'
@@ -189,6 +191,39 @@ export function exchange(doc: { events: EventRow[] }): Exchange {
   }
 
   return { asked, answered }
+}
+
+/**
+ * An answer to a question *you* asked, where one has come back.
+ *
+ * The mirror of `handoff`, which asks "was this handed to me". This asks "did I hand
+ * this over, and has somebody replied" — and it is the fact nothing on the accountant's
+ * screen could state. Answering clears the assignment and the document goes back to
+ * looking exactly as it did before anybody asked anything, so the reply sat in a green
+ * line on one row of a list of thirty-six, with no count and no heading above it.
+ *
+ * Matched on the actor's id rather than their name: two people called Chris is not a
+ * hypothetical in an office that adds members by email.
+ */
+export function answerToMe(
+  doc: { events: EventRow[] },
+  viewerId: string,
+): { asked: string | null; by: string; note: string } | null {
+  let answer: EventRow | null = null
+
+  for (const event of doc.events) {
+    if (!answer && isAnswer(event)) {
+      if (noteOn(event)) answer = event
+      continue
+    }
+    // The first routed event below the answer is the question it replies to.
+    if (answer && event.action === 'routed') {
+      if (event.actor?.id !== viewerId) return null
+      return { asked: noteOn(event), by: whoSaid(answer), note: noteOn(answer)! }
+    }
+  }
+
+  return null
 }
 
 /** The handoff message, if this document got here by one. */
