@@ -37,6 +37,7 @@ const SAID: Record<string, string> = {
   note_added: 'Note added',
   categorised: 'Categorised',
   recategorised: 'Recategorised',
+  renamed: 'Renamed',
   removed_from_log: 'Removed from the log',
   restored_to_log: 'Restored to the log',
 }

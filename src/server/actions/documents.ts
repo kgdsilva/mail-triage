@@ -633,6 +633,66 @@ export async function decideQuickly(
   return { ok: true }
 }
 
+/**
+ * The filed name, set by hand.
+ *
+ * The reader proposes one from the convention — {entity}_{date}_{type}_{amount} — and
+ * fills it in when it has read the document. Until it has, or when it has read it
+ * wrongly, there was no way to write the name yourself: a document could sit in "Not
+ * filed" for months with nobody able to finish filing it.
+ *
+ * The extension is kept from the stored file rather than taken from what is typed. It
+ * describes the bytes, which nobody is changing here, and a PDF called .jpg is a
+ * document that will not open for the next person who clicks it.
+ */
+export async function renameDocument(
+  documentId: string,
+  name: string,
+): Promise<{ ok: boolean; error?: string; name?: string }> {
+  const session = await requireTriage()
+
+  const doc = await prisma.document.findFirst({
+    where: { id: documentId, companyGroupId: session.companyGroupId, deletedAt: null },
+    select: { id: true, finalFilename: true, originalFilename: true },
+  })
+  if (!doc) return { ok: false, error: 'That document could not be found.' }
+
+  const typed = name.trim()
+  if (!typed) return { ok: false, error: 'Give it a name.' }
+  if (typed.length > 200) return { ok: false, error: 'That name is too long.' }
+  /*
+   * A name, not a path. A slash would read as a folder to anything that later writes
+   * these to storage, and the folder is a separate field with its own meaning.
+   */
+  if (/[\\/]/.test(typed)) return { ok: false, error: 'A name cannot contain / or \\.' }
+  if (/[\x00-\x1f]/.test(typed)) return { ok: false, error: 'That name has characters a file cannot hold.' }
+
+  const source = doc.finalFilename ?? doc.originalFilename
+  const ext = (source.match(/\.([A-Za-z0-9]+)$/)?.[1] ?? 'pdf').toLowerCase()
+  const stem = typed.replace(new RegExp(`\\.${ext}$`, 'i'), '').trim()
+  if (!stem) return { ok: false, error: 'Give it a name before the extension.' }
+
+  const final = `${stem}.${ext}`
+  if (final === doc.finalFilename) return { ok: true, name: final }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.document.update({ where: { id: doc.id }, data: { finalFilename: final } })
+    await recordEvent(
+      {
+        documentId: doc.id,
+        actorUserId: session.userId,
+        action: 'renamed',
+        fromValue: { finalFilename: doc.finalFilename },
+        toValue: { finalFilename: final, by: 'hand' },
+      },
+      tx,
+    )
+  })
+
+  revalidatePath('/', 'layout')
+  return { ok: true, name: final }
+}
+
 /** Sharpens an archive reason from the review table. */
 export async function refineArchiveReason(documentId: string, formData: FormData) {
   const session = await requireTriage()

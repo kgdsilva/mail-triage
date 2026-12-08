@@ -8,7 +8,6 @@ import {
   CircleDot,
   Copy,
   FileText,
-  Pencil,
   Sparkles,
   Trash2,
   TriangleAlert,
@@ -16,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { decideQuickly, deleteDocument, refineArchiveReason } from '@/server/actions/documents'
+import { RenameDocument } from '@/components/rename-document'
 import { resolveEntity } from '@/server/actions/ai'
 import { EntityBadge, formatDate, formatMoney } from '@/components/badges'
 import { documentTypeIcon, documentTypeInk } from '@/lib/theme'
@@ -462,15 +462,26 @@ function StatusMarks({ row }: { row: ReviewRow }) {
         </form>
       )}
 
+      {/*
+        The name itself, editable here.
+
+        This was a link to the classify screen labelled "Not filed", which is where the
+        name lives but is four clicks and a context switch away from the row you are
+        looking at. The reader writes the name when it has read the document, and it
+        only reads when somebody asks it to — so a document can sit here unnamed with
+        nothing on this screen able to finish it.
+      */}
       {!row.isFiled && (
-        <Link
-          href={`/classify/${row.id}`}
-          className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-gold-800 underline underline-offset-2"
-          title="Decided, but no filename or folder yet"
-        >
-          <Pencil className="size-3" aria-hidden />
-          Not filed
-        </Link>
+        <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+          <RenameDocument documentId={row.id} current={row.finalFilename} />
+          <Link
+            href={`/classify/${row.id}`}
+            className="whitespace-nowrap text-[11px] text-gold-800 underline underline-offset-2"
+            title="Decided, but no filename or folder yet"
+          >
+            Open
+          </Link>
+        </span>
       )}
     </>
   )
