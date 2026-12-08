@@ -190,13 +190,21 @@ function BillRow({
           */}
           {canTriage && (
             <>
-              <form action={decideQuickly.bind(null, bill.id, 'ARCHIVE')}>
+              <form
+                action={async () => {
+                  await decideQuickly(bill.id, 'ARCHIVE')
+                }}
+              >
                 <button className={BTN.quiet} title="Nothing to pay — file it">
                   <Archive className="size-3.5" aria-hidden />
                   Archive
                 </button>
               </form>
-              <form action={decideQuickly.bind(null, bill.id, 'SPAM')}>
+              <form
+                action={async () => {
+                  await decideQuickly(bill.id, 'SPAM')
+                }}
+              >
                 <button
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-medium text-muted transition-colors hover:border-danger-500 hover:bg-danger-100 hover:text-danger-700"
                   title="A solicitation dressed up as a bill"

@@ -87,13 +87,26 @@ export function ReviewTable({
   const [selectedId, setSelectedId] = useState<string | null>(all[0]?.id ?? null)
   const [pending, startTransition] = useTransition()
   const [busyId, setBusyId] = useState<string | null>(null)
+  /** The last refusal, kept against the row it belongs to so it reads as that row's. */
+  const [refusal, setRefusal] = useState<{ id: string; message: string } | null>(null)
 
   const selected = all.find((r) => r.id === selectedId) ?? null
 
   function decide(row: ReviewRow, decision: 'TO_ACCOUNTING' | 'ARCHIVE' | 'SPAM') {
     setBusyId(row.id)
+    setRefusal(null)
     startTransition(async () => {
-      await decideQuickly(row.id, decision)
+      /*
+       * A refusal is shown, not swallowed. This used to ignore the result, so a
+       * decision the server declined looked exactly like one it accepted: the row
+       * stayed where it was and nothing said why.
+       */
+      const res = await decideQuickly(row.id, decision)
+      if (!res.ok) {
+        setRefusal({ id: row.id, message: res.error ?? 'That did not work.' })
+        setBusyId(null)
+        return
+      }
       setBusyId(null)
       // Move to the next still-undecided row so a sweep keeps its rhythm.
       const idx = all.findIndex((r) => r.id === row.id)
@@ -220,6 +233,11 @@ export function ReviewTable({
                           {!row.entityId && (
                             <EntityResolver row={row} entities={entities} disabled={busy} compact />
                           )}
+                          {refusal?.id === row.id && (
+                            <p className="w-full text-right text-[11.5px] font-semibold text-danger-700" role="alert">
+                              {refusal.message}
+                            </p>
+                          )}
                           <div className="flex flex-nowrap items-center justify-end gap-1.5">
                             {/*
                               "Send to accounting", not "Needs paying".
@@ -231,13 +249,20 @@ export function ReviewTable({
                               reaches an approver as a bill.
                             */}
                             <QuickButton
-                              label="Send to accounting to decide"
+                              label={
+                                row.entityId
+                                  ? 'Send to accounting to decide'
+                                  : 'Set the company first — accounting works one company at a time'
+                              }
                               short="Accounting"
                               icon={Calculator}
                               active={row.disposition === 'ACTION' && row.actionKind === 'REVIEW'}
                               proposed={proposedButton(row) === 'TO_ACCOUNTING'}
                               onClick={() => decide(row, 'TO_ACCOUNTING')}
-                              disabled={busy}
+                              /* Off until the company is known: the picker to set it is
+                                 on this same row, and pressing this without one sends
+                                 the document to a queue that cannot show it. */
+                              disabled={busy || !row.entityId}
                               tone="navy"
                             />
                             <QuickButton

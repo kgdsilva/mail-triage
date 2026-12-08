@@ -592,11 +592,45 @@ export async function claimDocument(documentId: string) {
  * same invariants as the classify form — the table is a faster way to answer the
  * question, not a second way to write the answer.
  */
-export async function decideQuickly(documentId: string, decision: QuickDecision) {
+export async function decideQuickly(
+  documentId: string,
+  decision: QuickDecision,
+): Promise<{ ok: boolean; error?: string }> {
   const session = await requireTriage()
+
+  /*
+   * Sending it to accounting requires knowing whose it is.
+   *
+   * The accountant's queue is scoped by company, like every queue here — so a document
+   * with no company satisfies the decision and arrives nowhere. It leaves Review,
+   * because the decision was recorded, and it does not appear on his screen, because
+   * the query that builds that screen asks for a company first.
+   *
+   * Six documents went that way on the first day somebody used the button: uploads
+   * named invoice.pdf, with no company prefix for the reader to work from. From the
+   * desk it looked like the button did nothing.
+   *
+   * Archiving is different and is left alone: a solicitation nobody can place is still
+   * filed, and refusing that would strand it for the opposite reason.
+   */
+  if (decision === 'TO_ACCOUNTING') {
+    const doc = await prisma.document.findFirst({
+      where: { id: documentId, companyGroupId: session.companyGroupId, deletedAt: null },
+      select: { entityId: true },
+    })
+    if (!doc) return { ok: false, error: 'That document could not be found.' }
+    if (!doc.entityId) {
+      return {
+        ok: false,
+        error: 'Set the company first — accounting works one company at a time, so this would reach nobody.',
+      }
+    }
+  }
+
   await quickDecide(session.companyGroupId, documentId, session.userId, decision)
 
   revalidatePath('/', 'layout')
+  return { ok: true }
 }
 
 /** Sharpens an archive reason from the review table. */
