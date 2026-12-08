@@ -10,6 +10,7 @@ import {
   undoAction,
 } from '@/server/actions/documents'
 import { DueBadge } from '@/components/badges'
+import { RenameDocument } from '@/components/rename-document'
 import { PaymentForm, type PaymentEntity } from '@/components/payment-form'
 import { PdfFrame, PeekToggle } from '@/components/pdf-peek'
 import {
@@ -48,6 +49,15 @@ export type CardDoc = {
   mine: boolean
   /** A historical row can exist before its PDF is attached; an iframe would 404. */
   hasFile: boolean
+  /**
+   * The filed name, when it has one.
+   *
+   * Null is what puts a document in "Not filed", and this board is where somebody is
+   * working when they meet one — so the pencil belongs here as well as on Review. It
+   * was on Review only, which meant the screen you were on could not finish the thing
+   * it was showing you.
+   */
+  finalFilename: string | null
 }
 
 /**
@@ -118,6 +128,11 @@ export function DocumentCard({
             >
               {doc.vendorName ?? doc.title}
             </button>
+            {/* Only when it has no filed name: a card whose name is already right does
+                not need an editor sitting on it. */}
+            {!doc.finalFilename && (
+              <RenameDocument documentId={doc.id} current={null} />
+            )}
             {ask && (
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full pl-1.5 pr-2 py-0.5 text-[11px] font-semibold ${ask.tone}`}

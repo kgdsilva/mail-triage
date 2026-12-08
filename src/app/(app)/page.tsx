@@ -254,6 +254,7 @@ function serialize(
   return {
     id: doc.id,
     title: doc.finalFilename ?? doc.originalFilename,
+    finalFilename: doc.finalFilename,
     summaryNote: doc.summaryNote,
     // Formatted here, with the grouping separator the card shows and the two decimals
     // a Decimal's own toString drops — "33.4" beside "1,095.00" reads as a typo.
